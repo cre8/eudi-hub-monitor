@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ecosystemChart } from '../ui/graph.ts';
 import type { EcosystemStats } from './contract.ts';
 import { ecosystemGraph, spread } from './graph.ts';
+import { Vocabulary } from './vocabulary.ts';
 
 const party = (id: string, issues: string[], asks: string[]) => ({ id, issues, asks });
 
@@ -49,6 +51,31 @@ test('a credential whose parties are all left out still has its place', () => {
   const g = ecosystemGraph(stats);
   assert.deepEqual(g.credentials.map((c) => c.id), ['pid', 'mdl']);
   assert.ok(g.credentials.every((c) => c.y > 0 && c.y < g.height));
+});
+
+test('the column heads count the parties that are left out as well, and lead to all of them', (t) => {
+  // The browser's store of the chosen language.
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'en' } });
+  t.after(() => (before ? Object.defineProperty(globalThis, 'localStorage', before) : Reflect.deleteProperty(globalThis, 'localStorage')));
+
+  const names = new Vocabulary({ families: [], fields: [], fieldNames: {}, categories: [], qualityRules: [], claimAliases: {} });
+  const stats = statsOf(party('shop', [], ['pid']), party('uni', ['student-id'], ['pid']));
+  const heads = (hidden: number, verifiers: number, issuers: number) => {
+    const roles = [
+      { role: 'verifier' as const, public: verifiers, private: 0 },
+      { role: 'both' as const, public: 0, private: 1 },
+      { role: 'issuer' as const, public: issuers, private: 0 },
+    ];
+    const chart = ecosystemChart(names, { ...stats, roles, graph: { ...stats.graph, hidden } }).toString();
+    const links = [...chart.matchAll(/class="head-link" href="([^"]*)"/g)].map((m) => m[1]);
+    return [[...chart.matchAll(/class="head-count">([^<]*)</g)].map((m) => m[1]), links];
+  };
+  const links = ['#/search?role=issuer', '#/search?role=verifier'];
+  assert.deepEqual(heads(0, 1, 0), [['1', '2'], links]);
+  assert.deepEqual(heads(50, 41, 10), [['11', '42'], links]);
+  // Nobody is left out, but some name no credential: the search would list more than the column has.
+  assert.deepEqual(heads(0, 2, 0), [['1', '2'], links.slice(0, 1)]);
 });
 
 test('an empty register gives an empty graph', () => {

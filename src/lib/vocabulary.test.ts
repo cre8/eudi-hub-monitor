@@ -22,6 +22,7 @@ const v = new Vocabulary({
     field('pid|given_name', 'name', 'Given name', 'Vorname'),
     field('mdl|some/new_field', 'other'),
   ],
+  fieldNames: { picture: { en: 'Photo', de: 'Lichtbild' } },
   categories: [
     { id: 'aml', label: { en: 'KYC', de: 'Geldwäscheprävention' } },
     { id: 'other', label: { en: 'Other', de: 'Sonstiges' } },
@@ -54,6 +55,13 @@ test('ids the vocabulary does not have yet are readable', () => {
   assert.equal(v.partsOf('pid|brand/new'), undefined);
   assert.equal(v.categoryLabel('new'), 'Other');
   assert.equal(v.ruleLabel('new'), 'new');
+});
+
+test('a field nobody asks for any more keeps its plain name', () => {
+  assert.equal(v.claimLabel('pid|picture'), 'Photo');
+  assert.equal(v.claimLabel('pid|picture', 'de'), 'Lichtbild');
+  assert.equal(v.hasFieldLabel('pid|picture'), true);
+  assert.equal(v.claimLabel('pid|constructor'), 'constructor');
 });
 
 test('a key is a family and a path', () => {

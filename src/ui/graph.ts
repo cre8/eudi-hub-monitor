@@ -82,9 +82,11 @@ export function ecosystemChart(v: Vocabulary, stats: Pick<EcosystemStats, 'famil
   };
   const withRole = (role: Role) => stats.roles.filter((r) => r.role === role || r.role === 'both').reduce((sum, r) => sum + r.public + r.private, 0);
   const { hidden } = stats.graph;
+  // Where parties are left out, the head says how many there are and not how many are drawn.
+  const total = (drawn: GraphNode[], role: Role) => (hidden > 0 ? withRole(role) : drawn.length);
   return html`<ul class="legend" aria-hidden="true"><li style="--c:var(--tone-issue)">${L('Issues', 'Stellt aus')}</li><li style="--c:var(--accent)">${L('Asks for', 'Fragt an')}</li></ul>
   <div class="graph-wrap"><svg class="graph" viewBox="0 0 ${W} ${Math.ceil(g.height + TOP)}" role="group" aria-label="${L('Issuers, credentials and the parties asking for them', 'Aussteller, Nachweise und die Beteiligten, die sie anfragen')}">
-    ${head(ISSUER_X + 5, 'end', L('Issuers', 'Aussteller'), g.issuers.length, { role: 'issuer' }, withRole('issuer'))}${head(W / 2, 'middle', L('Credentials', 'Nachweise'))}${head(CONSUMER_X - 5, 'start', L('Asking parties', 'Anfragende Beteiligte'), g.consumers.length, { role: 'verifier' }, withRole('verifier'))}
+    ${head(ISSUER_X + 5, 'end', L('Issuers', 'Aussteller'), total(g.issuers, 'issuer'), { role: 'issuer' }, withRole('issuer'))}${head(W / 2, 'middle', L('Credentials', 'Nachweise'))}${head(CONSUMER_X - 5, 'start', L('Asking parties', 'Anfragende Beteiligte'), total(g.consumers, 'verifier'), { role: 'verifier' }, withRole('verifier'))}
     <g aria-hidden="true">${g.edges.map(line)}</g>
     ${g.issuers.map(party('issues'))}${g.credentials.map(credential)}${g.consumers.map(party('asks'))}
   </svg></div>${

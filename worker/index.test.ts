@@ -89,6 +89,20 @@ test('an older one is served at once and renewed in the background', async () =>
   assert.equal(asked.length, 2);
 });
 
+test('a browser that asks for a fresh answer has a younger one renewed, but not at every request', async () => {
+  const fresh = { headers: { 'cache-control': 'max-age=0' } };
+  await get('/api/quality');
+  mirror = () => new Response('{"data":2}', { headers: JSON_TYPE });
+  later(4);
+  await get('/api/quality', fresh);
+  assert.equal(background.length, 0);
+  later(1);
+  assert.equal(await (await get('/api/quality', fresh)).text(), '{"data":1}');
+  await Promise.all(background);
+  assert.equal(await (await get('/api/quality', fresh)).text(), '{"data":2}');
+  assert.equal(asked.length, 2);
+});
+
 test('a crowd starts one renewal', async () => {
   await get('/api/quality');
   later(600);
@@ -185,6 +199,18 @@ test('"not in the register" is passed on and not stored', async () => {
   mirror = () => new Response('{}', { status: 400, headers: JSON_TYPE });
   assert.equal((await get('/api/search?q=a')).status, 400);
   assert.equal(store.size, 0);
+});
+
+test('a mirror that does not know the resource says nothing about the party', async () => {
+  const path = '/api/parties/01a116ad-8ab8-72ed-a3c9-489b2b62602d';
+  await get(path);
+  later(7200);
+  const message = 'Cannot GET /x/parties/01a116ad-8ab8-72ed-a3c9-489b2b62602d';
+  mirror = () => new Response(JSON.stringify({ error: 'not_found', message }), { status: 404, headers: JSON_TYPE });
+  const res = await get(path);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-stale'), '1');
+  assert.equal(store.size, 1);
 });
 
 test('only the resources of the contract are reachable', async () => {

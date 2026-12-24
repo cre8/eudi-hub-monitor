@@ -33,7 +33,7 @@ contract and nothing else, and sends nothing about the visitor to the mirror.
 
 | Age of the stored answer | What happens |
 | --- | --- |
-| up to 1 minute | served as it is |
+| up to 1 minute | served as it is; from 5 seconds on also renewed in the background when the browser asks for a fresh answer |
 | up to 1 hour | served at once, renewed in the background |
 | older | the mirror is asked and waited for, 8 seconds at most |
 | up to 7 days, when the mirror fails | the last good answer, with `x-stale: 1` and its age in `x-data-age`; the page says so |

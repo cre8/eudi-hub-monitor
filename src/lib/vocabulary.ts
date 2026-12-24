@@ -23,6 +23,7 @@ export class Vocabulary {
   readonly qualityRules: { id: string; label: Label }[];
   /** `<family>|<registered name>` to the path it is counted under. */
   readonly claimAliases: Record<string, string>;
+  private readonly fieldNames: Record<string, Label>;
   private readonly familyById: Map<string, FamilyInfo>;
   private readonly fieldByKey: Map<string, FieldInfo>;
   private readonly wholeByPart = new Map<string, string>();
@@ -32,6 +33,7 @@ export class Vocabulary {
     this.categories = data.categories;
     this.qualityRules = data.qualityRules;
     this.claimAliases = data.claimAliases;
+    this.fieldNames = data.fieldNames;
     this.familyById = new Map(data.families.map((f) => [f.id, f]));
     this.fieldByKey = new Map(data.fields.map((f) => [f.key, f]));
     for (const f of data.fields) for (const part of f.parts ?? []) this.wholeByPart.set(part, f.key);
@@ -50,7 +52,13 @@ export class Vocabulary {
 
   /** A plain name for the field; fields without one keep their registered path. */
   claimLabel(key: string, lang: Lang = this.lang): string {
-    return this.fieldByKey.get(key)?.label[lang] ?? this.claimPath(key);
+    return (this.fieldByKey.get(key)?.label ?? this.nameOf(key))?.[lang] ?? this.claimPath(key);
+  }
+
+  /** The name of a field that nobody asks for (any more). */
+  private nameOf(key: string): Label | undefined {
+    const path = this.claimPath(key);
+    return Object.hasOwn(this.fieldNames, path) ? this.fieldNames[path] : undefined;
   }
 
   /** The field's path as registered, after the mapping of spellings. */
@@ -64,7 +72,7 @@ export class Vocabulary {
 
   /** True when the field has a plain name, so the registered path is worth showing next to it. */
   hasFieldLabel(key: string): boolean {
-    return this.fieldByKey.get(key)?.named ?? false;
+    return this.fieldByKey.get(key)?.named ?? !!this.nameOf(key);
   }
 
   /** The keys of the fields a whole entry holds, or undefined for an ordinary field. */

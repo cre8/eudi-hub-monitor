@@ -55,39 +55,67 @@ export async function nextPage<T>(
   return { answer: first!, restart: true };
 }
 
+/** What a button has brought, so that it can be drawn again in the other language. */
+export interface Brought {
+  /** The button's name. */
+  more: string;
+  answer: Answer<Page<unknown>>;
+  restart: boolean;
+}
+
+interface Shown {
+  v: Vocabulary;
+  at: At;
+  lists: Record<string, MoreList<unknown>>;
+}
+
+const listOf = (more: string, lists: Shown['lists']) => {
+  const colon = more.indexOf(':');
+  return { list: lists[colon < 0 ? more : more.slice(0, colon)], arg: colon < 0 ? '' : more.slice(colon + 1) };
+};
+
+/** Puts the entries at the end of the button's list, or in place of it, and gives the first of them. */
+export function addEntries(button: HTMLButtonElement, { v, at, lists }: Shown, { more, answer, restart }: Brought): HTMLElement | null {
+  const { list, arg } = listOf(more, lists);
+  const box = button.closest('.more')!;
+  const before = box.previousElementSibling!;
+  const holder = before.querySelector('tbody') ?? before;
+  const added = fragment(list!.items(v, answer.data.items, at, arg, restart ? null : holder.lastElementChild).toString());
+  const first = added.firstElementChild as HTMLElement | null;
+  if (restart) holder.replaceChildren(added);
+  else holder.append(added);
+  box.replaceWith(fragment(moreButton(more, answer.data, answer.meta.state).toString()));
+  return first;
+}
+
 /** Loads what the button stands for and puts it at the end of the list. */
 export async function showMore(
   button: HTMLButtonElement,
-  { v, at, lists }: { v: Vocabulary; at: At; lists: Record<string, MoreList<unknown>> },
+  shown: Shown,
   onAnswer: (answer: Received<unknown>) => void,
+  onAdded: (brought: Brought) => void,
 ): Promise<void> {
   // Not `disabled`: that would take the focus away from whoever pressed it with the keyboard.
   if (button.getAttribute('aria-disabled') === 'true') return;
   const { more = '', offset, limit, state = '' } = button.dataset;
-  const colon = more.indexOf(':');
-  const list = lists[colon < 0 ? more : more.slice(0, colon)];
-  const arg = colon < 0 ? '' : more.slice(colon + 1);
+  const { list, arg } = listOf(more, shown.lists);
   const box = button.closest('.more');
-  const before = box?.previousElementSibling;
-  if (!list || !box || !before) throw new Error(`Nothing to load for the button "${more}"`);
+  if (!list || !box?.previousElementSibling) throw new Error(`Nothing to load for the button "${more}"`);
 
   button.setAttribute('aria-disabled', 'true');
   box.querySelector('[role="alert"]')?.remove();
   try {
     const { answer, restart } = await nextPage(
-      (from, fresh) => list.load(new Api(onAnswer, fresh), at, arg, { offset: from, limit: Number(limit) }),
+      (from, fresh) => list.load(new Api(onAnswer, fresh), shown.at, arg, { offset: from, limit: Number(limit) }),
       Number(offset),
       state,
     );
     // The page was left or drawn again in the meantime.
     if (!button.isConnected) return;
-    const holder = before.querySelector('tbody') ?? before;
-    const added = fragment(list.items(v, answer.data.items, at, arg, restart ? null : holder.lastElementChild).toString());
-    const first = added.firstElementChild as HTMLElement | null;
     const focused = document.activeElement === button;
-    if (restart) holder.replaceChildren(added);
-    else holder.append(added);
-    box.replaceWith(fragment(moreButton(more, answer.data, answer.meta.state).toString()));
+    const brought = { more, answer, restart };
+    const first = addEntries(button, shown, brought);
+    onAdded(brought);
     // Whoever reads on with the keyboard goes on at the first new entry, not behind all of them.
     if (focused && first) {
       first.tabIndex = -1;

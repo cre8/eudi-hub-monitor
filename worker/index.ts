@@ -28,6 +28,8 @@ export interface Tools {
 
 /** Up to this age an answer is served as it is. */
 const FRESH_S = 60;
+/** From this age on one is renewed also before that, for a browser that asks for a fresh answer. */
+const RENEW_S = 5;
 /** Up to this age it is served at once and renewed in the background. */
 const REVALIDATE_S = 3600;
 /** Up to this age it is served when the mirror cannot answer. */
@@ -58,6 +60,8 @@ const PATHS: Record<string, readonly string[]> = {
 const PARTY = /^parties\/[A-Za-z0-9_-]{1,100}$/;
 /** Resources about one thing that may not exist. Elsewhere a 404 means that the mirror is not itself. */
 const CAN_BE_MISSING = /^(stats\/credential|stats\/field|parties\/.*)$/;
+/** The mirror's framework says this when it does not know the resource itself, as an older version of the mirror does. */
+const NO_ROUTE = /"message":"Cannot GET \//;
 const MAX_QUERY = 200;
 const MAX_VALUE = 1000;
 /** The mirror's own limits are no higher; more would only be another name for the same answer. */
@@ -97,6 +101,9 @@ function canonicalQuery(given: URLSearchParams, allowed: readonly string[]): str
   }
   return out.toString();
 }
+
+/** What fetch sends with `cache: 'no-cache'`. */
+const wantsFresh = (request: Request) => /\b(no-cache|max-age=0)\b/i.test(request.headers.get('cache-control') ?? '');
 
 const isJson = (res: Response) => /^application\/json\b/i.test(res.headers.get('content-type') ?? '');
 
@@ -148,7 +155,7 @@ export function createWorker(tools: Tools) {
     // The proxy before the mirror answers 404 as plain text while the mirror restarts: that is no "not found".
     if (isJson(res)) {
       if (res.status === 400) return 400;
-      if (res.status === 404 && CAN_BE_MISSING.test(path)) return 404;
+      if (res.status === 404 && CAN_BE_MISSING.test(path) && !NO_ROUTE.test(new TextDecoder().decode(body))) return 404;
       if (res.status === 200) {
         const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', body));
         return new Response(body, {
@@ -203,9 +210,8 @@ export function createWorker(tools: Tools) {
 
     const stored = await tools.cache().match(key).catch(() => undefined);
     const age = stored ? Math.max(0, Math.floor((tools.now() - Number(stored.headers.get('x-stored-at'))) / 1000)) : Infinity;
-    if (stored && age < FRESH_S) return deliver(request, stored, age, false);
     if (stored && age < REVALIDATE_S) {
-      ctx.waitUntil(renewInBackground(target, path, key));
+      if (age >= (wantsFresh(request) ? RENEW_S : FRESH_S)) ctx.waitUntil(renewInBackground(target, path, key));
       return deliver(request, stored, age, false);
     }
     const fallback = stored && age <= KEEP_S ? stored : undefined;

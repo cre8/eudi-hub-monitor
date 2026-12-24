@@ -11,7 +11,7 @@ import { errorNote, errorPage, errorTitle } from './ui/error.ts';
 import { addressChanged, installForms, placeContent } from './ui/forms.ts';
 import { installGraphHighlight } from './ui/graph.ts';
 import { type Html, L, LH, ago, date, dateTime, fragment, html, preferredLang, route, setPreferredLang } from './ui/dom.ts';
-import { type MoreList, showMore } from './ui/more.ts';
+import { type Brought, type MoreList, addEntries, showMore } from './ui/more.ts';
 
 const API = 'https://api.eudi-hub.gov.de/transparency/v1/wallet-relying-parties';
 const DOCS = 'https://eudi-hub.gov.de/api/docs';
@@ -40,6 +40,8 @@ interface View {
   /** Not there for the page that says that nothing could be loaded. */
   v?: Vocabulary;
   lists?: Record<string, MoreList<unknown>>;
+  /** What "Show more" has added since, in that order. */
+  brought?: Brought[];
   title(): string;
   content(): Html;
 }
@@ -140,6 +142,11 @@ function show(next: View, sameData = false): void {
   const title = next.title();
   const content = next.content().toString();
   placeContent(main, content, sameData);
+  // Before anything asks for the layout: the page keeps its height, and so the visitor their place.
+  for (const b of next.brought ?? []) {
+    const button = main.querySelector<HTMLButtonElement>(`button[data-more="${CSS.escape(b.more)}"]`);
+    if (button) addEntries(button, { v: next.v!, at: next.at, lists: next.lists! }, b);
+  }
   main.removeAttribute('aria-busy');
   resultsMissing = false;
   view = next;
@@ -147,12 +154,13 @@ function show(next: View, sameData = false): void {
   renderChrome(next.section);
 }
 
-/** A new page begins at its top, with the focus on its heading. */
-function arrive(path: string): void {
+/** A new page begins at its top, with the focus on its heading. `y`: where the visitor was in it before. */
+function arrive(path: string, y?: number): void {
   if (path !== lastPath) {
     window.scrollTo(0, 0);
     main.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
   }
+  if (y !== undefined) window.scrollTo(0, y);
   lastPath = path;
 }
 
@@ -177,11 +185,14 @@ function showError(err: unknown, at: At, section: string): void {
 /**
  * Loads and shows what the address says. Until the answers are there the page before stays,
  * and when the visitor goes on in the meantime they are dropped.
+ * `moved`: the address is another one, or the site was just opened.
  */
-async function navigate(): Promise<void> {
+async function navigate(moved = false): Promise<void> {
   const mine = ++latest;
   const at = parseHash();
   const path = location.hash.split('?')[0] ?? '';
+  // A step in the history knows where the visitor was. Not used between two pages: those begin at the top.
+  const y = moved && (!view || path === lastPath) ? (history.state as { y?: number } | null)?.y : undefined;
   const page = pageOf(at.section);
   const answers: Received<unknown>[] = [];
   main.setAttribute('aria-busy', 'true');
@@ -191,7 +202,7 @@ async function navigate(): Promise<void> {
     staleFor = null;
     answers.forEach(noteAnswer);
     show({ at, section: page.section, v, lists: page.lists, title: () => page.title(v, data, at), content: () => page.render(v, data, at) });
-    arrive(path);
+    arrive(path, y);
   } catch (err) {
     if (mine !== latest) return;
     showError(err, at, page.section);
@@ -200,7 +211,15 @@ async function navigate(): Promise<void> {
 
 function start(): void {
   // The page before is still there when the browser would scroll to where the next one was left.
+  // So the position is kept here, for a reload and for the back button between two selections on one page.
   history.scrollRestoration = 'manual';
+  let resting: number | undefined;
+  window.addEventListener('scroll', () => {
+    clearTimeout(resting);
+    resting = window.setTimeout(() => {
+      if (!main.hasAttribute('aria-busy')) history.replaceState({ y: window.scrollY }, '');
+    }, 100);
+  });
   installTooltip();
   installGraphHighlight();
   installForms(main, () => void navigate());
@@ -232,11 +251,16 @@ function start(): void {
     const more = target.closest<HTMLButtonElement>('button[data-more]');
     const shown = view;
     if (more && shown?.v && shown.lists) {
-      void showMore(more, { v: shown.v, at: shown.at, lists: shown.lists }, (answer) => {
-        if (view !== shown) return;
-        noteAnswer(answer);
-        renderState();
-      });
+      void showMore(
+        more,
+        { v: shown.v, at: shown.at, lists: shown.lists },
+        (answer) => {
+          if (view !== shown) return;
+          noteAnswer(answer);
+          renderState();
+        },
+        (brought) => (shown.brought ??= []).push(brought),
+      );
     }
   });
   // "/" jumps to the search field, as on most search-heavy sites.
@@ -250,12 +274,13 @@ function start(): void {
     else location.hash = route('search');
   });
   window.addEventListener('hashchange', () => {
+    clearTimeout(resting);
     addressChanged();
-    void navigate();
+    void navigate(true);
   });
   // The navigation works before the first answer, and without one.
   renderChrome(pageOf(parseHash().section).section);
-  void navigate();
+  void navigate(true);
 }
 
 start();
